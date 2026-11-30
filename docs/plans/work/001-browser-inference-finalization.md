@@ -13,7 +13,7 @@
 
 ## Context
 
-- 선행 설계: `docs/plans/designs/001-browser-inference-finalization.md`
+- 선행 설계: `docs/decisions/001-browser-inference-finalization.md`
 - API 계약: `.agents/skills/_shared/core/api-contracts/pipevision-contracts.md` (Corrigendum 섹션이 Design 001 결정에 우선)
 - 선행 플랜: `docs/plans/pipevision-extension.md` (전체 7-Sprint 계획; 본 트래커는 그 중 Sprint 3 결선에 해당)
 - 코드 진입점: `src/pages/detect/detect-page.tsx:49`(`runMockInference`), `src/app/providers/model-provider.tsx:30`(stub Provider), `src/widgets/app-sidebar/app-sidebar.tsx:77`(static pill)

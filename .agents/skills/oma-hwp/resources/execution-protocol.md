@@ -51,8 +51,21 @@ bunx kordoc@latest "{input_path}" -p "{range}"
 bunx kordoc@latest "{input_path}" --format json
 ```
 
+### RAG chunks output (structural chunk JSON)
+```bash
+bunx kordoc@latest "{input_path}" --format chunks
+```
+Emits RAG-oriented structural chunks: each chunk carries a heading / outline-hierarchy breadcrumb, and tables become standalone chunks. Prefer this over plain Markdown when the user is preparing HWP content for RAG ingestion or embedding pipelines.
+
+### Conversion-quality flags (HWP-family relevant)
+| Flag | Effect | When to use |
+|------|--------|-------------|
+| `--dedupe-headers` | Removes running headers repeated per page in HWP5 layout tables (default off) | Paginated forms where the same header row repeats; beware: may over-remove per-attachment renumbering |
+| `--keep-empty-cols` | Preserves trailing empty table columns (form input fields); default trims them | Government form templates where blank fill-in columns are meaningful |
+| `--inline-images` | Inlines images as base64 data URIs (BMP→PNG compression, HWP5 only) | Single self-contained Markdown file needed; skips writing an assets directory for inlined images |
+
 Notes:
-- Default format is `markdown`. Pass `--format json` only when you need the structured AST.
+- Default format is `markdown`. Pass `--format json` for the structured AST, `--format chunks` for RAG chunks.
 - `--silent` suppresses progress output, useful in automation / piping contexts.
 
 ## Step 2.5: Post-process kordoc output (default)
@@ -63,10 +76,10 @@ Notes:
 2. **Private Use Area characters**: HWP references Hancom-font-specific glyphs via U+E000-U+F8FF / U+F0000-U+FFFFD / U+100000-U+10FFFD code points. Without the Hancom font these render as blanks or tofu squares. Silently stripped.
 
 ```bash
-node "{skill_resources}/flatten-tables.ts" "{output_path}"
+bun "{skill_resources}/flatten-tables.ts" "{output_path}"
 ```
 
-- `{skill_resources}` = `.agents/skills/oma-hwp/resources`
+- `{skill_resources}` = this skill's `resources/` directory (`.agents/skills/oma-hwp/resources` in project mode, `~/.agents/skills/oma-hwp/resources` in global mode)
 - Ensure `bun install` has been run once inside that directory (it installs `turndown` + `turndown-plugin-gfm` locally)
 - Merged cells get flattened during the conversion (accepted trade-off)
 - Skip this step only if the caller explicitly needs HTML tables or PUA characters preserved (rare)
@@ -76,7 +89,7 @@ node "{skill_resources}/flatten-tables.ts" "{output_path}"
 1. Read the generated Markdown file
 2. Verify structure:
    - Headings preserved (`#`, `##`, etc.)
-   - Tables rendered (GFM pipe syntax, or HTML `<table>` fallback for merged cells)
+   - Tables rendered as GFM pipe syntax; after Step 2.5 only nested tables and tables without a `<th>` heading row remain HTML `<table>`
    - Lists maintained (bullets, numbered)
    - Images referenced (relative paths or inline)
    - Footnotes linked via `[^id]`
@@ -100,20 +113,11 @@ Tell the user:
 | `지원하지 않는 파일 형식` / `unsupported file format` | Confirm extension matches actual content; check magic bytes |
 | `암호화된 문서` / `encrypted document` | Ask user for password; current kordoc CLI may not accept it inline (document as limitation) |
 | Empty Markdown output | Likely a scanned-image-only HWP; suggest OCR pipeline (out of this skill's scope) |
-| Broken / missing tables | Complex merged-cell tables fall back to HTML `<table>`; accept as best-effort |
+| Broken / missing tables | After Step 2.5, merged-cell tables are GFM pipe tables with the merges flattened; nested tables and tables without a `<th>` heading row stay HTML `<table>`. Accept as best-effort and report it |
 | kordoc crash or stack trace | Ensure `@latest` is passed (bunx cache can be stale); if persistent, capture fixture and file issue upstream at https://github.com/chrisryugj/kordoc/issues |
 | Slow conversion on large files | Use `-p` to narrow the page range; process sections separately |
 
 ## Pin vs Latest
 
 - **Default**: `bunx kordoc@latest` (always latest). Gets upstream fixes automatically. `@latest` is required because a bare `bunx kordoc` can reuse a stale cached version indefinitely.
-- **Reproducibility**: pin with `bunx kordoc@2.4.0 ...` or similar. Record the pinned version in `config/hwp-config.yaml` under `version.pinned` and set `version.channel: pinned`.
-
-## Scope Reminder
-
-If the user hands you a `.pdf` / `.xlsx` / `.docx` with this skill activated, **do not proceed**. Redirect:
-
-- `.pdf` → switch to `oma-pdf`
-- `.xlsx` / `.docx` → ask the user to run `bunx kordoc@latest <file>` directly; this skill does not advertise those formats
-
-kordoc technically supports them, but routing keeps skill scopes clean.
+- **Reproducibility**: pin with `bunx kordoc@4.7.3 ...` or similar. Record the pinned version under `hwp.version` in `.agents/oma-config.yaml` (`channel: pinned`, `pinned: "4.7.3"`). Do not edit `config/hwp-config.yaml` — `oma update` overwrites it.

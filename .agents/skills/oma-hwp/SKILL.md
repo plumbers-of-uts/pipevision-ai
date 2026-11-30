@@ -1,9 +1,6 @@
 ---
 name: oma-hwp
-description: >
-  Convert HWP / HWPX / HWPML files to Markdown using kordoc. Extracts text, headings, tables,
-  lists, images, footnotes, and hyperlinks. Use for Korean word processor files (Hangul),
-  government documents, and AI-ready data preparation.
+description: "Convert Hangul HWP, HWPX, or HWPML documents to Markdown with kordoc. Use for text, table, and image extraction from these formats."
 ---
 
 # HWP Skill - HWP / HWPX / HWPML to Markdown Conversion
@@ -27,19 +24,19 @@ Convert Korean HWP-family documents into readable Markdown or structured JSON wh
 ### When NOT to use
 - PDF files -> use `oma-pdf` (OCR + Tagged PDF specialization)
 - XLSX / DOCX files -> out of scope; run `bunx kordoc` directly if needed (note: `oma-docs` is the documentation-drift skill, not a converter)
-- Generating or editing HWP documents -> out of scope
+- Generating or editing HWP documents -> out of scope (kordoc itself supports `generate` / `fill` / `seal` / `patch` / `redact` / `lint` / `validate` / `render` subcommands; run `bunx kordoc@latest <subcommand>` directly if needed)
 - Already-text files -> use Read tool directly
 
 ### Expected inputs
 - `input_path`: `.hwp`, `.hwpx`, or `.hwpml` file path
 - `output_path` or `output_dir`: optional explicit output target
-- `format`: optional output format, default `markdown`
+- `format`: optional output format — `markdown` (default), `json` (structured AST), or `chunks` (RAG-oriented structural chunk JSON with heading breadcrumbs and standalone table chunks)
 - `page_range`: optional page or section range
 - `kordoc_version`: optional pinned kordoc version
 
 ### Expected outputs
 - Markdown output next to the input file or in the requested directory
-- Optional JSON output when requested
+- Optional JSON or RAG-chunks output when requested
 - Post-processed Markdown with flattened GFM tables and stripped Private Use Area glyphs by default
 - A short report with output path, detected source format, and conversion issues
 
@@ -49,26 +46,7 @@ Convert Korean HWP-family documents into readable Markdown or structured JSON wh
 - `resources/flatten-tables.ts` for Markdown cleanup
 - Local filesystem access to input and output paths
 
-### Control-flow features
-- Branches by file extension, output target, format, page range, encryption/DRM state, and post-processing requirements
-- Calls external CLI tools through `bunx` and `bun run`
-- Reads local HWP-family files and writes local Markdown or JSON output
-- Routes non-HWP inputs to other skills instead of stretching this skill's scope
-
 ## Structural Flow
-
-### Entry
-1. Confirm the input path exists.
-2. Confirm the extension is `.hwp`, `.hwpx`, or `.hwpml`.
-3. Resolve output path or directory and default filename.
-4. Check that `bun` is available.
-
-### Scenes
-1. **PREPARE**: Validate path, extension, size, output target, and requested format.
-2. **ACQUIRE**: Detect source format and runtime availability.
-3. **ACT**: Run `kordoc` with explicit output target and requested options.
-4. **VERIFY**: Post-process Markdown and inspect structure for headings, tables, lists, images, and footnotes.
-5. **FINALIZE**: Report output path, source format, and any conversion limitations.
 
 ### Transitions
 - If the input is `.pdf`, stop and route to `oma-pdf`.
@@ -84,9 +62,9 @@ Convert Korean HWP-family documents into readable Markdown or structured JSON wh
 | Unsupported or mismatched format | Check extension and magic bytes, then route or stop |
 | Encrypted or DRM-locked document | Report limitation and request an accessible copy when needed |
 | Empty Markdown output | Treat as possible scanned-image content and recommend OCR outside this skill |
-| Complex merged tables | Accept flattened Markdown or HTML fallback as best effort |
+| Complex merged tables | The post-process flattens merged cells into GFM pipe tables; nested tables and tables without a `<th>` heading row stay HTML. Accept as best effort and report it |
 | Stale kordoc cache | Use `bunx kordoc@latest` or configured pinned version |
-| `Cannot find module "turndown"` from `flatten-tables.ts` | Run `bun install` in `.agents/skills/oma-hwp/resources/` (its `node_modules` is gitignored and absent on fresh clones) |
+| `Cannot find module "turndown"` from `flatten-tables.ts` | Run `bun install` in this skill's `resources/` directory (its `node_modules` is gitignored and absent on fresh clones) |
 
 ### Exit
 - Success: output file exists and structure is readable after post-processing.
@@ -95,53 +73,28 @@ Convert Korean HWP-family documents into readable Markdown or structured JSON wh
 
 ## Logical Operations
 
-### Actions
-| Action | SSL primitive | Evidence |
-|--------|---------------|----------|
-| Validate file path and extension | `VALIDATE` | Input preflight in execution protocol |
-| Check runtime availability | `VALIDATE` | `bun --version` |
-| Select output target and format | `SELECT` | Output behavior and config |
-| Run converter | `CALL_TOOL` | `bunx kordoc@latest` |
-| Write output artifact | `WRITE` | Markdown or JSON output |
-| Flatten tables and strip PUA glyphs | `CALL_TOOL` | `resources/flatten-tables.ts` |
-| Inspect extraction quality | `VALIDATE` | Verification step |
-| Report result | `NOTIFY` | Final user-facing summary |
-
-### Tools and instruments
-- `kordoc`: primary HWP-family conversion CLI
-- `flatten-tables.ts`: post-processing for GFM tables and Hancom PUA cleanup
-- `bun` / `bunx`: runtime and CLI executor
-
 ### Canonical command path
-```bash
-bunx kordoc@latest "{input_path}" -o "{output_path}"
-# fresh clone: run `bun install` in .agents/skills/oma-hwp/resources/ first (node_modules is gitignored)
-bun ".agents/skills/oma-hwp/resources/flatten-tables.ts" "{output_path}"
-```
+1. Confirm the input path exists and is readable, the extension is `.hwp`, `.hwpx`, or `.hwpml`, and `bun` is available (`bun --version`). Check the file size and detect the source format.
+2. Resolve the output path or directory, the default filename, and the requested format; the output location must be writable or creatable.
+3. Run `kordoc` with an explicit output target and the requested options:
+   ```bash
+   bunx kordoc@latest "{input_path}" -o "{output_path}"
+   ```
+   For batch conversion, use an explicit output directory:
+   ```bash
+   bunx kordoc@latest "{input_pattern}" -d "{output_dir}"
+   ```
+4. For Markdown output, flatten tables and strip PUA glyphs (see Transitions for the exception):
+   ```bash
+   # fresh clone: run `bun install` in {skill_dir}/resources/ first (node_modules is gitignored)
+   bun "{skill_dir}/resources/flatten-tables.ts" "{output_path}"
+   # {skill_dir} = this skill's directory: .agents/skills/oma-hwp (project mode) or ~/.agents/skills/oma-hwp (global mode)
+   ```
+5. Inspect the structure for headings, tables, lists, images, and footnotes.
+6. Report the output path, source format, and any conversion limitations.
 
-For batch conversion, use an explicit output directory:
-```bash
-bunx kordoc@latest "{input_pattern}" -d "{output_dir}"
-```
-
-### Resource scope
-| Scope | Resource target |
-|-------|-----------------|
-| `LOCAL_FS` | Input HWP-family files and generated outputs |
-| `PROCESS` | `bunx kordoc` and `bun run` subprocesses |
-| `MEMORY` | Format decisions, validation notes, and final report |
-
-### Preconditions
-- Input file exists and is readable.
-- Output location is writable or can be created.
-- `bun` is installed.
-- `kordoc` can parse the document or fail with a reportable error.
-
-### Effects and side effects
-- Creates Markdown or JSON output files.
-- May flatten merged-cell tables, trading cell fidelity for Markdown compatibility.
-- Strips Private Use Area characters by default because they render as blanks without Hancom fonts.
-- Does not intentionally modify the source HWP-family document.
+### Resource scope and effects
+Reads the input HWP-family files and does not modify the source document. Creates Markdown or JSON output files next to the input or in the requested directory. Runs `bunx kordoc` and `bun` subprocesses. Post-processing may flatten merged-cell tables, trading cell fidelity for Markdown compatibility, and strips Private Use Area characters by default because they render as blanks without Hancom fonts.
 
 ### Guardrails
 1. Always pass `@latest` or an explicit pinned version to avoid stale `bunx` cache.
@@ -155,13 +108,13 @@ bunx kordoc@latest "{input_pattern}" -d "{output_dir}"
 |--------|-----------|-------|
 | HWP 5.x binary | `.hwp` | Full support (incl. DRM-locked via kordoc's rhwp-algorithm port) |
 | HWPX | `.hwpx` | Full support incl. nested tables, merged cells |
-| HWPML | `.hwp` (XML variant) | Auto-detected by signature |
+| HWPML | `.hwpml` (or an XML-variant `.hwp`) | Auto-detected by signature |
 
-> kordoc also parses PDF / XLSX / DOCX. Those are intentionally outside this skill's scope; see "When NOT to use".
+> Conversion-quality flags (`--dedupe-headers`, `--keep-empty-cols`, `--inline-images`) and the `chunks` format are documented in `resources/execution-protocol.md`.
 
 ## References
 - Execution protocol: `resources/execution-protocol.md`
 - Troubleshooting: `resources/troubleshooting.md`
-- Configuration: `config/hwp-config.yaml`
+- Configuration: read the `hwp:` section of `.agents/oma-config.yaml` first, then fall back to `config/hwp-config.yaml` for any key it does not set (`supported_formats` lives only in the skill config). User overrides belong in `.agents/oma-config.yaml`, since `oma update` overwrites the skill config.
 - Upstream: https://github.com/chrisryugj/kordoc
 - Related: `../oma-pdf/SKILL.md` (use for `.pdf` inputs)

@@ -10,7 +10,7 @@ Create a `.knows.yaml` sidecar from a paper, draft, or research notes.
 
 1. Identify input: PDF path, LaTeX file, plain text, or pasted content
 2. If PDF and only path is given -> chain via `oma-pdf` first to extract markdown
-3. Determine output path: `{base}.knows.yaml` next to input (or as configured)
+3. Determine output path: `{base}.knows.yaml` next to the input unless the user names a path; ask before overwriting an existing file
 
 ### Step 1: Read Source Thoroughly
 
@@ -20,46 +20,41 @@ Create a `.knows.yaml` sidecar from a paper, draft, or research notes.
 
 ### Step 2: Draft Sidecar Structure
 
-Use the v0.9.0 spec rules in `sidecar-spec.md`. Top-level structure:
-
-- `knows_version: "0.9.0"`, `profile: "paper@1"`, `subject_ref: art:paper`
-- **Top-level metadata**: `title`, `authors`, `venue`, `year` (no `metadata` wrapper); omit `doi`/`venue`/`year` if not visible
-- `summary`: one-paragraph overview
-- `coverage`: object with `statements` and `evidence` enums (NOT a single value)
-- `provenance`: `origin`, single `actor` object (`type: tool|person|org`), `generated_at`, `method`
-- `version`: `{spec, record, source}`
-- `freshness`: `{as_of, update_policy}`
-- `artifacts`: list (`art:` prefix, `artifact_type`, `role: subject|supporting|cited`); include `representations` for the source
-- `statements`: list (`stmt:` prefix, `statement_type`, `modality`, `status`, `confidence` object, `source_anchors`)
-- `evidence`: list (`ev:` prefix, `evidence_type`)
-- `relations`: list (`rel:` prefix, `predicate` in present tense, `subject_ref`, `object_ref`)
-- `actions`: usually empty for paper profile
+Use the local production compatibility rules in `sidecar-spec.md` for every
+block, field name, and enum; they do not establish full canonical-schema
+conformance. Start from its `paper@1` structure, omit `doi`/`venue`/`year`
+when they are not visible in the source, and include a `representations` entry
+for the source artifact.
 
 ### Step 3: Wire Relations
 
-For every statement, ensure at least one `supported_by` relation pointing to evidence.
-Aim for **average ≥1.5 relations per statement**. Common patterns:
-
-| Subject | Predicate | Object |
-|---------|-----------|--------|
-| Claim | `supported_by` | Evidence |
-| Claim | `depends_on` | Assumption |
-| Method | `evaluates_on` | Dataset |
-| Method | `implements` | Code repo |
-| Paper | `cites` | Other paper |
-| Result | `contradicts` | Prior work |
+Use relations appropriate to the statement type and supported by the source.
+Claims with evidence use `supported_by`; methods may use `uses`, `implements`,
+or `evaluates_on`. Definitions and open questions can remain source-anchored
+without invented empirical support. The lint ratio target of 1.5 is a coverage
+diagnostic, not a requirement to pad the graph. Predicate directions are in
+`sidecar-spec.md`; the per-statement-type wiring pattern is in
+`canonical-delta.md`.
 
 ### Step 4: Optional Metadata Enrichment
 
-If `OPENALEX_API_KEY` is set and DOI/venue/year are missing:
+If DOI/venue/year are missing from the source, look the paper up. This works
+with or without `OPENALEX_API_KEY`; a key only raises the rate limit.
 
 ```bash
-# Sketch — actual enrichment is best done via host LLM with a curl call
-curl -s "https://api.openalex.org/works?search={title}&api_key=$OPENALEX_API_KEY" \
-  | jq '.results[0] | {doi, host_venue, publication_year}'
+oma scholar resolve "<paper title>"   # candidates from each source
+oma scholar get "<doi>"               # confirm the selected DOI
 ```
 
-If the key is not set, skip enrichment and tell the user how to set it (point to `setup-openalex.md`).
+On OpenAlex 403/429, stop enrichment, leave the fields omitted, and point the
+user to `setup-openalex.md`.
+
+Verify candidate identity against the source title, authors, year, and any
+existing DOI/arXiv identifier before enrichment. A title-search ranking is not
+identity proof. Confirm a selected DOI with a DOI lookup; omit disputed fields
+when candidates remain ambiguous. A curated catalog is an external source,
+and local structural lint cannot verify that it describes the same paper.
+Mention in the final report which fields were enriched rather than extracted from source.
 
 ### Step 5: Lint
 
@@ -69,7 +64,7 @@ Always validate before reporting done:
 oma scholar lint {output}.knows.yaml
 ```
 
-If lint fails, fix the reported issues and re-run until clean.
+For newly generated local-profile output, fix reported issues and re-run. For imported canonical records, preserve valid wider shapes, report local-lint incompatibilities, and do not silently normalize away information.
 
 ### Step 6: Report
 
@@ -111,10 +106,25 @@ Generate a peer-review sidecar covering what claims need stronger evidence, what
    - Is `depends_on` assumption explicit?
    - Are limitations acknowledged?
 3. Produce review sidecar at `{base}.review.knows.yaml` with:
+   - `profile: "review@1"` (not `paper@1`)
    - top-level `coverage`: `{statements: key_claims_and_limitations, evidence: partial}`
-   - `statements` capturing reviewer assertions, each with `statement_type: review_comment` (or `limitation`)
-   - `relations` linking review comments to original paper statements via `predicate: critiques` or `extends`
-4. Lint and report (same as Generate)
+   - `statements` capturing reviewer assertions using the **closed `statement_type`
+     enum**: weaknesses and strengths as `claim`, identified gaps as `limitation`,
+     open issues as `question` (there is no `review_comment` type)
+   - `relations` linking the reviewed paper's claims to reviewer weaknesses via
+     `predicate: challenged_by`, using the **cross-record reference grammar**
+     `record_id#local_id` for the original paper's side:
+
+   ```yaml
+   relations:
+     - id: rel:generalization-challenges-main-claim
+       predicate: challenged_by
+       subject_ref: "knows:examples/resnet/1.0.0#stmt:main-contribution"  # original paper's claim
+       object_ref: "stmt:missing-ablation-study"                          # this review's weakness
+   ```
+
+4. Lint and report (same as Generate). `oma scholar lint` recognizes
+   `record_id#local_id` cross-record refs and does not flag them as dangling.
 
 ## Mode 4: Analyze / Query
 
@@ -144,29 +154,23 @@ Structural diff between two sidecars.
    - **Evidence quality**: relations-per-statement ratio for each
    - **Citation overlap**: shared `artifacts` with `role: cited`
 3. Output a markdown table; cite specific IDs from each paper
-4. Optional: surface contradicting claims (search for `predicate: contradicts` patterns)
+4. Optional: surface opposing claims (search for `predicate: challenged_by` relations or `citation_intent: contradicts` on `cites`)
 
-## Mode 6: Remote (with OpenAlex fallback)
+## Mode 6: Remote (with OpenAlex / Semantic Scholar fallback)
 
 Search and fetch from knows.academy first, then fall back to OpenAlex when the
-paper isn't in the (2026-only) knows.academy index.
+paper isn't in the (2026-only) knows.academy index, then to Semantic Scholar
+(AI TL;DR + citation counts) when OpenAlex also has nothing.
 
 ### Recommended path: `oma scholar` (handles cascade automatically)
 
-```bash
-# Hybrid search
-oma scholar search "<query>"
+Use `oma scholar search`, `resolve`, and `get [--section <one>]`; the commands
+and accepted id forms are in SKILL.md Quick Reference. See
+`fallback-providers.md` for the cascade design.
 
-# Cross-source resolve (decides which source has the right paper)
-oma scholar resolve "<title>"
+### Manual cascade (raw curl, when the CLI is unavailable)
 
-# Get specific record (knows id, OpenAlex W-id, or DOI)
-oma scholar get [--section <one>] "<id>"
-```
-
-See `resources/fallback-providers.md` for full cascade design.
-
-### Manual cascade (raw curl)
+`{base}` is `https://knows.academy` unless `scholar.base_url` is set (SKILL.md Configuration).
 
 1. **knows.academy search**: `curl -s "{base}/api/proxy/search?q={query}"`
 2. If hits → fetch sidecar:
@@ -193,4 +197,4 @@ See `resources/fallback-providers.md` for full cascade design.
 | Empty search results | Broaden query; remove quotes; try keyword-only |
 | YAML parse error after Generate | Re-emit with stricter quoting on string values containing `:` `#` `&` `*` |
 | Source PDF has no text layer | Chain via `oma-pdf` with hybrid OCR mode first |
-| OpenAlex 403/429 | Tell user to set `OPENALEX_API_KEY`; see `setup-openalex.md` |
+| OpenAlex 403/429 | Stop enrichment and leave fields omitted; tell user to set `OPENALEX_API_KEY` (see `setup-openalex.md`) |

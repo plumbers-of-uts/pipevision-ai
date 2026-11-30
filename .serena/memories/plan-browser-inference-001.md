@@ -6,7 +6,7 @@
 
 ## Artifacts
 
-- Design: `docs/plans/designs/001-browser-inference-finalization.md`
+- Design: `docs/decisions/001-browser-inference-finalization.md`
 - Plan JSON: `.agents/results/plan-browser-inference-001.json`
 - Tracker: `docs/plans/work/001-browser-inference-finalization.md`
 - Contracts: `.agents/skills/_shared/core/api-contracts/pipevision-contracts.md` (Corrigendum: C1', C2', C5', C6', C7', C8')

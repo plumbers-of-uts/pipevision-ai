@@ -1,7 +1,7 @@
 # Design 001 — Browser Inference Finalization
 
 **Date:** 2026-05-15
-**Doc:** `docs/plans/designs/001-browser-inference-finalization.md`
+**Doc:** `docs/decisions/001-browser-inference-finalization.md`
 **Predecessor:** `plan-pipevision-extension` (D1–D15 보존)
 
 ## 목적

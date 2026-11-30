@@ -1,5 +1,7 @@
 # TF Infra Agent: Self-Verification Checklist
 
+Check the items that apply to the change. The guardrails in `SKILL.md` state the rules; report an item you could not verify as unverified, not as passed.
+
 ## Configuration
 - [ ] `terraform validate` passes without errors
 - [ ] `terraform fmt` applied (consistent formatting)
@@ -8,6 +10,7 @@
 
 ## Security
 - [ ] No secrets, passwords, or API keys in .tf files
+- [ ] Secret values do not persist in state where avoidable: ephemeral resources (TF >= 1.10) / write-only `*_wo` arguments (TF >= 1.11); state treated as sensitive either way
 - [ ] `terraform.tfvars` excluded from git
 - [ ] IAM policies follow least privilege
 - [ ] OIDC/workload identity used for CI/CD (no long-lived credentials)
@@ -43,8 +46,8 @@
 
 ## Policy & Testing
 - [ ] Policy checks (OPA/Sentinel) pass
-- [ ] Security scanning (Checkov/tfsec) clean
-- [ ] Critical modules have integration tests
+- [ ] Security scanning (Checkov/Trivy) clean
+- [ ] Critical modules have `terraform test` or integration tests
 
 ## Compliance (when applicable)
 - [ ] AI systems: IAM, logging, encryption, monitoring, retention controls documented
